@@ -222,40 +222,40 @@ fn u32x1(b: &[u8]) -> (u32,) {
 }
 
 fn u32x2(b: &[u8]) -> (u32, u32) {
-    let mut it = b.chunks_exact(4);
+    let (c, _) = b.as_chunks::<4>();
     (
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
+        u32::from_le_bytes(c[0]),
+        u32::from_le_bytes(c[1]),
     )
 }
 
 fn u32x3(b: &[u8]) -> (u32, u32, u32) {
-    let mut it = b.chunks_exact(4);
+    let (c, _) = b.as_chunks::<4>();
     (
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
+        u32::from_le_bytes(c[0]),
+        u32::from_le_bytes(c[1]),
+        u32::from_le_bytes(c[2]),
     )
 }
 
 fn u32x4(b: &[u8]) -> (u32, u32, u32, u32) {
-    let mut it = b.chunks_exact(4);
+    let (c, _) = b.as_chunks::<4>();
     (
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
+        u32::from_le_bytes(c[0]),
+        u32::from_le_bytes(c[1]),
+        u32::from_le_bytes(c[2]),
+        u32::from_le_bytes(c[3]),
     )
 }
 
 fn u32x5(b: &[u8]) -> (u32, u32, u32, u32, u32) {
-    let mut it = b.chunks_exact(4);
+    let (c, _) = b.as_chunks::<4>();
     (
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
-        u32::from_le_bytes(it.next().unwrap().try_into().unwrap()),
+        u32::from_le_bytes(c[0]),
+        u32::from_le_bytes(c[1]),
+        u32::from_le_bytes(c[2]),
+        u32::from_le_bytes(c[3]),
+        u32::from_le_bytes(c[4]),
     )
 }
 
