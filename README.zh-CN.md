@@ -13,15 +13,17 @@
 >
 > **刷机**（在 fastboot 模式）：
 > ```sh
-> fastboot flash vendor_boot skyward-dash-vendor_boot-v14.img
+> fastboot flash vendor_boot skyward-dash-vendor_boot-v19.img
 > fastboot reboot recovery
 > ```
 > 镜像是把 Skyward 的 RECOVERY ramdisk 刷进原厂 `vendor_boot` v4 的产物，其余分区不动。
 >
 > **设备配置**：[`devices/dash.toml`](devices/dash.toml)（账户映射、HAL 服务、模块加载表都在这里）。
 >
-> **现状 / 已知限制**：开机、触摸、震动已修好；解密增加了 keymint 注册等待（v14）；
-> 息屏按 DRM 路径修正；WLAN 目前为安全禁用状态，尚未启用（直接加载驱动会导致芯片挂死）。
+> **现状 / 已知限制**：开机、触摸、震动已修好；解密已修复（v19：keymint / gatekeeper /
+> weaver / secure_element 改由 `tools/os4.0-wlan/halwrap.sh` 包裹启动，nvdata 可写挂载）；
+> WLAN 已启用（补丁版 wpa_supplicant 与驱动修复，由酷安 **@jxnsd** 贡献，按 GPL-3.0 并入，
+> 见 [`tools/os4.0-wlan/`](tools/os4.0-wlan/)）；息屏按 DRM 路径修正。
 >
 > 下方是上游 Skyward 的完整说明，本分支的代码结构与用法与之相同。
 

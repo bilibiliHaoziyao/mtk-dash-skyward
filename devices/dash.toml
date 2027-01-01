@@ -14,6 +14,12 @@
 #   v3  2026-11-14  并入 dash_probe/ 24 份文件：ready_service 全套坐实（全 AIDL）、
 #                   modules.load 全文、density=520、wlan 驱动二选一定案、
 #                   解锁状态澄清（伪回锁）、FBE+metadata 加密坐实
+#   v19 2027-01-01  并入社区增量（v15/v16/v19，酷安 @jxnsd 构建 OS4.0 时迭代，
+#                   2027-01-01 经哈希核验后并入，GPL-3.0）：nvdata 可写挂载、
+#                   keymint/gatekeeper/weaver/secure_element/omapi/boot 改由
+#                   halwrap.sh 包裹启动（解密修复）、[wlan] 改用补丁版
+#                   wpa_supplicant 与真实系统库路径、modules 闭包展开。
+#                   halwrap.sh 见 tools/os4.0-wlan/。
 #
 # ⚠️ 最重要的一条：本机没有独立的 recovery 分区。
 #    官方 OTA 的 40 个物理分区不含 recovery；真机 /dev/block/by-name/ 实测确认，
@@ -215,7 +221,12 @@ writes = [{ path = "/sys/class/touch/touch_dev/enable_touch_raw", value = "0" }]
 #        /dev/block/by-name/persist -> /mnt/vendor/persist (ext4)，再 bind 到 /persist。
 #        fstab.emmc 另有 protect1/protect2/nvdata/nvcfg 四个 ext4 分区。
 # 同上：persist 也会走 fstab::mount，在空表上同样 bail。v7 先清空。
-mounted = []
+# v16 / 12.img：nvdata 改为可写挂载。11.img 里 [wlan].mounts 用 mount_ro 挂 nvdata，
+# nvram_daemon 的 NVM_GetFileDesc 以 O_RDWR 打开 APRDEB/{WIFI,CONNXO} 拿到 EROFS → 当成文件不存在
+# → CONNXO 线程失败不置 vendor.service.wifi_nvram → wlan_assistant 一直等 → vendor.mtk.nvram.ready="0042"。
+# 这里让 skyward bring_up 在起服务前按手机 fstab 原样（读写）挂 /mnt/vendor/nvdata；
+# 之后 wlan.rs 看到已是挂载点就跳过 mount_ro。
+mounted = ["nvdata"]
 
 [logd]
 # [待抓] 上游为高通 recovery logd 补 libsysutils / libcap。MTK ramdisk 的 logd
@@ -235,7 +246,7 @@ libraries = []
 # [实测-推断] /vendor/bin/hw/ 清单里没有它，与 OrangeFox 一致放在 /vendor/bin/。
 [[service]]
 path = "/vendor/bin/tee-supplicant"
-libraries = ["/vendor/lib64", "/system/lib64"]
+libraries = ["/system/lib64", "/vendor/lib64"]
 user = "system"
 groups = ["system", "oem_1068", "nfc"]
 capabilities = ["SYS_RAWIO"]
@@ -247,8 +258,9 @@ capabilities = ["SYS_RAWIO"]
 # [实测] OrangeFox 额外 setenv LD_PRELOAD /system/lib64/libdash_libcxx_compat.so（自带兼容层），
 #        Skyward 直接拉原厂二进制时需确认是否同样需要。
 [[service]]
-path = "/vendor/bin/hw/android.hardware.security.keymint@3.0-service.mitee"
-libraries = ["/vendor/lib64", "/system/lib64"]
+path = "/system/bin/halwrap.sh"
+args = ["/vendor/bin/hw/android.hardware.security.keymint@3.0-service.mitee"]
+libraries = ["/system/lib64", "/vendor/lib64"]
 user = "system"
 groups = ["system", "drmrpc"]
 ready_service = "android.hardware.security.keymint.IKeyMintDevice/default"
@@ -258,8 +270,9 @@ ready_service = "android.hardware.security.keymint.IKeyMintDevice/default"
 # [实测] 注册名 android.hardware.gatekeeper.IGatekeeper/default（service list 第 56 行）。
 # [实测] ro.hardware.gatekeeper=mitee。
 [[service]]
-path = "/vendor/bin/hw/android.hardware.gatekeeper-service.mitee"
-libraries = ["/vendor/lib64", "/system/lib64"]
+path = "/system/bin/halwrap.sh"
+args = ["/vendor/bin/hw/android.hardware.gatekeeper-service.mitee"]
+libraries = ["/system/lib64", "/vendor/lib64"]
 user = "system"
 groups = ["system"]
 ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
@@ -270,8 +283,9 @@ ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
 # [实测] manifest: <hal format="aidl"><version>2</version><fqname>IWeaver/default</fqname>。
 # 前置条件：先 insmod nxp_i2c.ko / p73.ko，等 /dev/p73、/dev/tee0 出现。
 [[service]]
-path = "/vendor/bin/hw/android.hardware.weaver-service.nxp"
-libraries = ["/vendor/lib64", "/system/lib64"]
+path = "/system/bin/halwrap.sh"
+args = ["/vendor/bin/hw/android.hardware.weaver-service.nxp"]
+libraries = ["/system/lib64", "/vendor/lib64"]
 user = "oem_2902"
 groups = ["system", "drmrpc"]
 capabilities = ["WAKE_ALARM"]
@@ -285,8 +299,9 @@ ready_service = "android.hardware.weaver.IWeaver/default"
 # [实测-推断] NXP p73 是内嵌 SE，OrangeFox 的 OMAPI 桥走 eSE，故取 eSE1；
 #             实例归属用 `ps -A | grep secure_element` 一条命令可最终定案。
 [[service]]
-path = "/vendor/bin/hw/vendor.xiaomi.hardware.secure_element-service"
-libraries = ["/vendor/lib64", "/system/lib64"]
+path = "/system/bin/halwrap.sh"
+args = ["/vendor/bin/hw/vendor.xiaomi.hardware.secure_element-service"]
+libraries = ["/system/lib64", "/vendor/lib64"]
 user = "system"
 groups = ["system", "oem_1068", "nfc"]
 ready_service = "android.hardware.secure_element.ISecureElement/eSE1"
@@ -295,8 +310,9 @@ ready_service = "android.hardware.secure_element.ISecureElement/eSE1"
 # 不是 AOSP 标准件。Skyward 已有 skyward-omapi crate，可能可以直接替换掉它。
 # [实测] OMAPI 框架服务注册名 android.se.omapi.ISecureElementService/default。
 [[service]]
-path = "/system/bin/dash_omapi_bridge"
-libraries = ["/vendor/lib64", "/system/lib64"]
+path = "/system/bin/halwrap.sh"
+args = ["/system/bin/dash_omapi_bridge"]
+libraries = ["/system/lib64", "/vendor/lib64"]
 user = "system"
 groups = ["system", "oem_1068", "nfc"]
 
@@ -306,8 +322,9 @@ groups = ["system", "oem_1068", "nfc"]
 # [实测] 注册名 android.hardware.boot.IBootControl/default
 #        （manifest + service list 第 51 行 + OrangeFox bootctl.rc 三重一致）。
 [[service]]
-path = "/vendor/bin/hw/android.hardware.boot-service.mtk"
-libraries = ["/vendor/lib64", "/system/lib64"]
+path = "/system/bin/halwrap.sh"
+args = ["/vendor/bin/hw/android.hardware.boot-service.mtk"]
+libraries = ["/system/lib64", "/vendor/lib64"]
 user = "root"
 groups = ["root"]
 ready_service = "android.hardware.boot.IBootControl/default"
@@ -318,75 +335,136 @@ ready_service = "android.hardware.boot.IBootControl/default"
 # [实测-备注] keystore2 全套服务在系统侧实测：android.system.keystore2.IKeystoreService/default、
 #             android.security.{authorization,maintenance,metrics,legacykeystore}。
 
+
+# —— 7.img 新增：root 侧把 HAL 的输出回显到 /dev/kmsg ——
+# 6.img 的日志里 0 行 skyward-hal:：halwrap.sh 的 echo > /dev/kmsg 是 HAL 以 system(uid 1000) 跑的，
+# /dev/kmsg 是 root 0600，被 DAC 挡住；而 hal.log 里 keymint 的 stderr 一直在（它 exit 1 的报错）。
+# 这个用 root 跑的小脚本把 hal.log 的新行转进 kmsg，下次 kernel.log 就能看到 keymint 自己说了什么。
+[[service]]
+path = "/system/bin/halwatch.sh"
+libraries = []
+user = "root"
+groups = ["root"]
+
+# ===========================================================================
+# v13 / 9.img：WLAN 固件助手 —— 两个常驻 [[service]]（照 xaga.toml 原文）
+#
+#   为什么必须有它们：v10/v11 真机打开 WiFi 页 → UI 卡死→黑屏→反复重启。根因是
+#   skyward 只 insmod 给 MT6639 上电，recovery 里没人喂
+#   WIFI_RAM_CODE_MT6639_new9gen2_1.bin 与校准数据 → chip hang → watchdog/HW reset。
+#   v12 清空 [wlan] 止血；v13 把这两个原厂助手拉起来，流程才完整（wlan.rs 的注释：
+#   "the phone's own programs"）：
+#     · conninfra_loader —— 起 connsys（固件那一半）。[反汇编实测] 打不开
+#       /dev/conninfra_dev 就 log + usleep(300ms) 无限重试，不会退出。
+#     · wlan_assistant   —— 停等 /dev/wmtWifi（字符串 "Start to wait wmtWifi ready"），
+#       读 /mnt/vendor/nvdata/APCFG/APRDEB 的 WIFI 校准/NVRAM 写给驱动，完成后置
+#       vendor.mtk.nvram.ready=1（[wlan].settings 等它）。
+#   [本机 ELF 核对] 两二进制 DT_NEEDED = libcutils/liblog/libc++/libc/libm/libdl[/libnl]，
+#   在 /system/lib64 全部可解、未定义符号 0 缺失、verneed 仅 LIBC/LIBC_N/LIBLOG →
+#   直接 path 起即可，不经 halwrap.sh（不需要 LD_PRELOAD compat）。
+#   由 skyward services::start 起后台线程 supervise（退出 1s 重启，>3 次退避 30s）。
+#   user/groups 名在 skyward 内置 ACCOUNTS 表里都有：system=1000, wifi=1010, gps=1021。
+# ===========================================================================
+[[service]]
+path = "/vendor/bin/conninfra_loader"
+libraries = ["/system/lib64", "/vendor/lib64"]
+user = "system"
+groups = ["system"]
+oneshot = true
+
+[[service]]
+path = "/vendor/bin/wlan_assistant"
+libraries = ["/system/lib64", "/vendor/lib64"]
+user = "wifi"
+groups = ["system", "gps"]
+
+# ===========================================================================
+# v14 / 10.img：nvram_daemon —— 缺了它，WLAN 永远起不来
+#
+# 9.img 真机：wlan_assistant 一直停在等 vendor.service.wifi_nvram /
+#   vendor.service.connxo_nvram.file（这两个属性只有 nvram_daemon 会置）；
+#   没人写校准数据 → wlan_drv 从没调用 mtk_wcn_wlan_reg → wmt_chrdev_wifi 的
+#   mtk_wlan_probe_function == NULL → 写 /dev/wmtWifi "1" 时
+#   "[WIFI-FW] mtk_wland_thread_main[E]: Invalid pointer" → EIO。
+# 原厂 rc（/vendor/etc/init/nvram_daemon.rc）：
+#   service nvram_daemon /vendor/bin/nvram_daemon
+#   class core / user root / group system radio wifi audio bluetooth media / oneshot
+# 反汇编核对：先等 vendor.connsys.driver.ready=yes（conninfra_loader 已置），
+#   读 /mnt/vendor/nvdata/APCFG/APRDEB 下 WIFI / CONNXO，成功后置
+#   vendor.service.wifi_nvram=Ready:0,0 与 vendor.service.nvram_init=Ready，
+#   最后 sleep(10) 退出 → 必须 oneshot（否则退出 0 后每秒重启）。
+# 依赖库在 /vendor/lib64：libnvram / libfile_op / libhwm / libconnfem /
+#   libcustom_nvram（dlopen）/ libcutils / liblog / libc++ 均在。
+# 说明：nvram_daemon 只读 nvdata（该分区被 skyward mount_ro 只读挂载），
+#   其回写校准区若尝试写会拿到 EROFS 但不影响置属性。
+# ===========================================================================
+[[service]]
+path = "/vendor/bin/nvram_daemon"
+# v15 / 11.img：vendor 在前。10.img 用 system 在前 → libbase.so 取到 /system/lib64 旧版，
+# 缺 android::base::Basename(string_view)（/vendor/lib64/libbase.so 才有）→ 链接失败 exit 1。
+libraries = ["/vendor/lib64", "/system/lib64"]
+user = "root"
+groups = ["system", "radio", "wifi", "audio", "bluetooth", "media"]
+oneshot = true
+
 [wlan]
 # ===========================================================================
-# v10 / xaga 天玑平台 WiFi bring-up 移植
-#   参考 BkaNeko/xaga-skyward 提交 8a098fda
-#   "feat(wlan): bring the WLAN up through the phone's own programs"
+# v13（9.img）— WLAN bring-up 重新打开：先让 conninfra_loader / wlan_assistant
+#   常驻喂固件/校准，再由 skyward 加载驱动、写 /dev/wmtWifi 上电。
 #
-# ⚠️ 与 xaga（mt6895 / Redmi Note 11T Pro）的三处硬差异，绝不照抄：
-#   1. supplicant 是 **AIDL v3** android.hardware.wifi.supplicant.ISupplicant/default，
-#      不是 xaga 的 HIDL @1.4::ISupplicant/default。证据：03_manifest_dir.xml
-#      第 266-269 行 <hal format="aidl"> + 04_services_root.txt 第 122 行。
-#      填成 HIDL 会被 description.rs 描述成 hwbinder 服务，注册必被拒。
-#   2. 驱动是 wlan_drv_gen4m_6991_6639_new9gen2（MT6991 + MT6639 new9gen2），
-#      不是 wlan_drv_gen4m_6895。证据：08_modules_dep.txt 第 33 行、
-#      07_modules_load.txt 第 140 行。
-#   3. libraries 不引入 /vendor/lib64/vndk（xaga 需要，dash 未证实）。
+# 沿革：v10/v11 真机打开 WiFi 页 → UI 卡死→黑屏→反复重启（只 insmod，没人喂固件
+#   → chip hang → watchdog/HW reset）→ v12 清空四字段止血，wlan.rs 首行
+#   "if modules.is_empty() → bail WLAN bring-up is disabled on this device (dash v12)"
+#   0 秒明确失败，WiFi 页报错但整机照常用 → 本版 v13 照 xaga 补全流程。
 #
-# 整段只在「用户打开 WiFi 页」或 `skyward wlan --config /skyward/device.toml`
-# 时执行，bring_up() 完全不碰它。
-# ⚠️ v10 真机证伪了「最坏只是 WiFi 页报错、不会黑屏」这句：写
-#    /dev/wmtWifi=1 触发 connsys 上电后，recovery 里没有 conninfra_loader /
-#    wlan_assistant 喂固件与校准，芯片挂起；再叠加 5×20s 等待与「息屏唤醒
-#    未修」，真机表现为 UI 卡死→黑屏→强制重启（v10-result 第 6 组之后
-#    第 7/8/9/10 组全 no devices）。v11 起 writes 清空、attempts=1，
-#    宁可 WiFi 明确失败，也绝不拖垮整机。[[service]] 同理，见本段末尾。
+# v13 的执行顺序（都在用户打开 WiFi 开关时才跑，开机不碰芯片）：
+#   1) 开机已有两个 [[service]] 在跑（见上面 [[service]] 段）：
+#      conninfra_loader 起 connsys 固件 → wlan_assistant 等 /dev/wmtWifi、写校准、
+#      置 vendor.mtk.nvram.ready=1。
+#   2) bring_up_driver()：mount_ro nvdata → skyward_modules::load(modules=闭包 15 个 ko，
+#      其中 9 个开机已加载 EEXIST→Ok) → wait_for_nodes(/dev/wmtWifi,/dev/conninfra_dev 10s)
+#      → handover::give(chown) → wait_prop vendor.mtk.nvram.ready=1 (20s)
+#      → attempts=5 次：写 /dev/wmtWifi "1" + 等 wlan0 (20s)
+#      → iface::set_up → start_supplicant(/vendor/bin/hw/wpa_supplicant -i wlan0 -D nl80211
+#        -c /skyward/run/supplicant/wpa_supplicant.conf，等 control socket 10s) → SCAN/Join/DHCP。
+#
+# [实测] 驱动闭包（vendor_dlkm 的 modules.dep；15 个全在 /vendor_dlkm/lib/modules/）：
+#   开机已加载 9 个：ccci_util_lib, ccci_auxadc, rps_perf, ccmni, mtk_mdpm,
+#                    mtk_dynamic_loading_throttling, mtk_pbm, ccci_md_all, mddp
+#   新加载 5 个   ：cfg80211, wmt_chrdev_wifi_connac3, connfem, connadp, conninfra
+#   本体          ：wlan_drv_gen4m_6991_6639_new9gen2
+#   与 xaga 的三处硬差异照旧，绝不照抄：
+#     1. supplicant 是 AIDL v3：android.hardware.wifi.supplicant.ISupplicant/default
+#        （不是 xaga 的 HIDL @1.4::ISupplicant/default，写成 HIDL 会被 description.rs
+#        当 hwbinder 服务注册，必被拒）。
+#     2. 驱动名是 wlan_drv_gen4m_6991_6639_new9gen2（MT6991 + MT6639 new9gen2）。
+#     3. libraries 不写 /vendor/lib64/vndk（dash 无此目录；vndk apex 的库由
+#        skyward secure::libraries() 自己挂进 LD_LIBRARY_PATH）。
 # ===========================================================================
-# [v12 定案 — WiFi 先止血，绝不拖垮整机]
-#   v10/v11 真机：打开 WiFi 页 → UI 卡死 → 黑屏 → 电脑反复接入拔出(强制重启)。
-#   亲自核实：这 8 个 connsys/wlan ko **不在** [modules].load 的 269 项里
-#   （开机一次都没 insmod），WiFi 页/CLI 是首次 insmod。崩点是 wlan.rs:700
-#   的 skyward_modules::load()：它 finit_module 给 MT6639 上电，而 recovery
-#   里没有 conninfra_loader / wlan_assistant 喂
-#   WIFI_RAM_CODE_MT6639_new9gen2_1.bin 与校准数据 → chip hang →
-#   watchdog / HW reset → USB 反复枚举。v11 只清 writes，改错了地方。
-#
-#   v12 做法：四字段全清空，让 bring_up_driver() 里
-#     for path in skyward_modules::load(modules, &cfg.modules)
-#   循环 0 次（names=[] → 一次 finit_module 都不调用），彻底不碰内核；
-#   不挂载、不改属主、不等 nvram prop、不写 /dev/wmtWifi。
-#   wlan.rs 首行另有显式短路：modules 为空即 bail
-#   "WLAN bring-up is disabled on this device (dash v12)"，0 秒明确失败，
-#   WiFi 页报错但整机照常用。这是止血，不是把 WiFi 修好。
-#
-#   WiFi 真正能连：须先以 [[service]] 拉起 conninfra_loader /
-#   wlan_assistant 托底喂固件，再分步恢复 modules/mounts/writes。
-#   vendor_a_root 已坐实两个二进制与固件真实存在；启动参数与 oneshot
-#   属性待完整 OTA 的系统侧 init rc 通读后定案，见第十七版文档。
-modules = []
-nodes = []
-mounts = []
-writes = []
-attempts = 1
+# v19 / 15.img：闭包展开成逐条名字（顺序 = 12.img dmesg 实测加载顺序），这样 load() 对每个名字各找各的目录：
+#   · conninfra / wlan_drv 两个打了 pre-cal 补丁的 ko 放进了本 ramdisk 的 /lib/modules（vendor_boot 源，排最前），
+#     它们的名字不在 platform 的 modules.dep 里 → 只 insmod 补丁版，不会再拉 vendor 原版；
+#   · ccci_* / mddp 等 9 个走 /lib/modules 的 platform 自带件（modules.dep 有键），
+#     cfg80211 / wmt_chrdev_wifi_connac3 / connfem / connadp 仍走 /vendor_dlkm。
+#   · 15.img 新增 wlan_page_pool（platform ramdisk /lib/modules/wlan_page_pool.ko，无依赖），排在 wlan_drv 前面：wlan_drv 里 wifi_page_pool_* 是 weak 未定义符号，必须先有导出方，否则符号=0 → 坏 PLT → 进 probe 就 BRK 彩屏。
+modules = ["ccci_util_lib", "ccci_auxadc", "rps_perf", "ccmni", "mtk_mdpm", "mtk_dynamic_loading_throttling", "mtk_pbm", "ccci_md_all", "mddp", "cfg80211", "wmt_chrdev_wifi_connac3", "connfem", "connadp", "conninfra", "wlan_page_pool", "wlan_drv_gen4m_6991_6639_new9gen2"]
+nodes = [
+    { user = "wifi", group = "wifi", mode = 0o660, paths = ["/dev/wmtWifi"] },
+    { user = "system", group = "system", mode = 0o660, paths = ["/dev/conninfra_dev"] },
+]
+mounts = [{ partition = "nvdata", at = "/mnt/vendor/nvdata" }]
+settings = { property = "vendor.mtk.nvram.ready", value = "1" }
+writes = [{ path = "/dev/wmtWifi", value = "1" }]
+attempts = 5
 
-# firmware 留空：xaga 同样留空。dash 的 WIFI_RAM_CODE_MT6639_new9gen2_1.bin
-# 等由 conninfra_loader 从 /vendor/firmware 取，main.rs 已写
-# force_sysfs_fallback=1。用户上传的 固件.zip 里 connsys_wifi_a/b 全 0、
-# com.android.wifi.img 是 Mainline APEX，都不是固件源，不能拿来填这里。
+# firmware 留空：xaga 同样留空。WIFI_RAM_CODE_MT6639_new9gen2_1.bin 等由
+# conninfra_loader 从 /vendor/firmware 取，main.rs 已写 force_sysfs_fallback=1。
 
 interface = "wlan0"
-supplicant = "/vendor/bin/hw/wpa_supplicant"     # [实测] 06_hw_bins 清单内含 wpa_supplicant
-libraries = ["/vendor/lib64", "/system/lib64"]
+supplicant = "/system/bin/wpa_supplicant"     # [实测] 06_hw_bins 清单内含 wpa_supplicant
+libraries = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/vendor/lib64", "/system/lib64"]
 service = "android.hardware.wifi.supplicant.ISupplicant/default"   # [实测] AIDL，非 HIDL
 probe = "http://connect.rom.miui.com/generate_204"
-
-# ⚠️ 本轮**不新增** [[service]] 的 conninfra_loader / wlan_assistant。
-#    services.rs:108 对每个 [[service]] 做 is_file() 检查，路径不存在直接
-#    bail!("{} is missing") —— 那是 bring_up() 的 ? 串联，会整机黑屏。
-#    OFX ramdisk 的 system/etc/init/*.rc 里这两个服务零命中，recovery 的
-#    init 也不解析系统分区的 rc，ctl.start 同样拉不起来。
-#    真机先坐实二进制路径（诊断v10.bat 第 7 组），再在 v11 补 [[service]]。
 
 [update]
 server = "https://update.miui.com/updates/miotaV3.php"   # [推测] 国行沿用

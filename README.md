@@ -14,7 +14,7 @@ English | [简体中文](README.zh-CN.md)
 >
 > **Flash** (from fastboot):
 > ```sh
-> fastboot flash vendor_boot skyward-dash-vendor_boot-v14.img
+> fastboot flash vendor_boot skyward-dash-vendor_boot-v19.img
 > fastboot reboot recovery
 > ```
 > The image is Skyward's RECOVERY ramdisk injected into the stock `vendor_boot` v4; no other
@@ -22,9 +22,11 @@ English | [简体中文](README.zh-CN.md)
 >
 > **Device config**: [`devices/dash.toml`](devices/dash.toml).
 >
-> **Status**: boot, touch and vibration are fixed; decryption now waits for keymint registration
-> (v14); screen-off follows a corrected DRM path; WLAN is currently disabled for safety
-> (loading the driver directly hangs the chip).
+> **Status**: boot, touch and vibration are fixed; decryption is fixed (v19: keymint /
+> gatekeeper / weaver / secure_element are wrapped by `tools/os4.0-wlan/halwrap.sh`, and
+> nvdata mounts writable); WLAN is enabled with a patched `wpa_supplicant` and driver
+> fix (contributed by CoolApk user **@jxnsd**, merged under GPL-3.0 — see
+> [`tools/os4.0-wlan/`](tools/os4.0-wlan/)); screen-off follows a corrected DRM path.
 >
 > Everything below is the upstream Skyward documentation; this branch shares its layout and usage.
 
