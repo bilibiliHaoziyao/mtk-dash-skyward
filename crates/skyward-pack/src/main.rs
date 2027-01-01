@@ -227,6 +227,7 @@ const RECOVERY: &str = "recovery";
 /// become links to it, the configuration, the typefaces and the first
 /// program of an installed system join them, and the properties a locked
 /// recovery needs are set.
+#[allow(clippy::too_many_arguments)]
 fn inject_recovery(
     rd: &mut Ramdisk,
     binary: &[u8],
@@ -325,6 +326,7 @@ fn inject_recovery(
 /// whose recovery lives there: the stock platform ramdisk stays, recompressed
 /// where zstd holds it smaller, and the recovery ramdisk becomes the rootfs
 /// Skyward runs from, taken from a custom recovery built for the device.
+#[allow(clippy::too_many_arguments)]
 fn vendor_boot(
     stock: &Path,
     rootfs: &Path,
